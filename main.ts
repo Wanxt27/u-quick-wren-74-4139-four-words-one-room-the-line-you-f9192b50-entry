@@ -10,35 +10,58 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const CONTEXT = "The interview panel was still on the call.";
-const SPOKEN = "'So anyway, this is just my backup plan,' I said.";
-const LINE = `${CONTEXT} ${SPOKEN}`;
+const MIN_CHARS = 1;
+const MAX_CHARS = 140;
 
-function gateCheck(text: string): void {
-  const length = [...text].length;
-  if (length < 1 || length > 140) {
-    throw new Error(`entry is ${length} chars, must be 1-140`);
+// The room in one breath, then the sentence that sank the interview.
+const PARTS = [
+  "The interview panel was still on the call.",
+  "'So anyway, this is just my backup plan,' I said.",
+];
+
+function buildEntry(): string {
+  return PARTS.join(" ");
+}
+
+// Code points, not UTF-16 units, so the gate counts characters as read.
+function validate(text: string): void {
+  const chars = [...text].length;
+  if (chars < MIN_CHARS || chars > MAX_CHARS) {
+    throw new Error(`entry is ${chars} chars, outside the ${MIN_CHARS}-${MAX_CHARS} gate`);
   }
-  if (text.trim() === "") {
-    throw new Error("entry is blank");
+  if (text.trim().length === 0) {
+    throw new Error("entry is only whitespace");
   }
-  if (text.includes("\n") || text.includes("\r")) {
-    throw new Error("entry must be one line");
+  if (/[\r\n]/.test(text)) {
+    throw new Error("entry must be a single line");
   }
 }
 
+function writeEntry(line: string): string {
+  const outDir = process.env.OUTPUT_DIR ?? "/output";
+  const target = join(outDir, "entry.txt");
+  mkdirSync(outDir, { recursive: true });
+  // Clear only the stale entry file; the output directory itself stays.
+  if (existsSync(target)) {
+    rmSync(target);
+  }
+  writeFileSync(target, line + "\n", "utf8");
+  return target;
+}
+
 function main(): void {
-  gateCheck(LINE);
-  const dir = process.env.OUTPUT_DIR ?? "/output";
-  const file = join(dir, "entry.txt");
-  mkdirSync(dir, { recursive: true });
-  if (existsSync(file)) rmSync(file);
-  writeFileSync(file, LINE + "\n", "utf8");
-  const back = readFileSync(file, "utf8");
-  const body = back.endsWith("\n") ? back.slice(0, -1) : back;
-  if (body !== LINE) throw new Error("read-back mismatch");
-  gateCheck(body);
-  console.log(`wrote ${file} (${[...body].length} chars)`);
+  const line = buildEntry();
+  validate(line);
+  const target = writeEntry(line);
+
+  // Read back and confirm what landed is exactly what was built.
+  const stored = readFileSync(target, "utf8");
+  const body = stored.endsWith("\n") ? stored.slice(0, -1) : stored;
+  if (body !== line) {
+    throw new Error("read-back does not match the built entry line");
+  }
+  validate(body);
+  console.log(`wrote ${target} (${[...body].length} chars)`);
 }
 
 main();
